@@ -1,168 +1,154 @@
 package com.androidwallpaper
 
-import ImageUtils
-import Utilities.ScreenUtils
-import Utilities.WallpaperScreenType
-import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Build
+import android.graphics.Point
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
+import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.animation.doOnEnd
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
 import com.canhub.cropper.CropImageView
 import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-
-
-class ImageCropActivity : AppCompatActivity() {
-  private final lateinit var imageUrlToSet: String;
-  private final lateinit var whichScreenToSet: WallpaperScreenType;
-  private var cropImageView: CropImageView? = null;
-  private var screenLayout: ConstraintLayout? = null;
-  private var imageLoadingJob: Job? = null;
-  private lateinit var loopedAnimator: AnimatorSet
-  private var isLopperAnimationCancelled: Boolean = false
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
-    setContentView(R.layout.activity_image_crop);
-    this.whichScreenToSet =  WallpaperScreenType.valueOf(this.intent.getStringExtra("whichScreen").toString())
-    this.imageUrlToSet = this.intent.getStringExtra("imageUrl").toString();
-    this.screenLayout = findViewById(R.id.screen_layout)
-    this.cropImageView = findViewById(R.id.cropImageView);
-    val previewCroppedButton = findViewById<Button>(R.id.previewCroppedButton);
-    val backButton = findViewById<ImageButton>(R.id.backButton);
-    this.startLoopedAlphaAnimation(this.cropImageView!!)
-    val dimentions = ScreenUtils.fullScreenDimention(this)
-
-    cropImageView?.setFixedAspectRatio(true)
-    cropImageView?.setAspectRatio(dimentions.x, dimentions.y)
-    cropImageView?.aspectRatio.toString()
-
-
-    backButton.setOnClickListener {
-      this.imageLoadingJob?.cancel();
-      finish()
-    }
-    previewCroppedButton.setOnClickListener {
-      this.previewWallpaperInFragment()
-    }
-
-    if (this.imageLoadingJob != null && this.imageLoadingJob!!.isActive) {
-      this.imageLoadingJob?.cancel();
-    }
-    this.imageLoadingJob = GlobalScope.launch(Dispatchers.IO) {
-      val bitmap = ImageUtils.loadImageToBitmap(imageUrlToSet)
-
-      // Switch back to the main thread to update UI
-      withContext(Dispatchers.Main) {
-        // Use the bitmap in your UI
-        if (bitmap != null) {
-          cropImageView?.setImageBitmap(bitmap)
-          previewCroppedButton.isEnabled=true
-          stopLoopedAlphaAnimation()
-        } else {
-          showSnackBarMessage("Due to network error, Image failed to load, try again!", true)
-        }
-      }
-    }
-
-  }
-
-
-  private fun showSnackBarMessage(message: String, error:Boolean=false) {
-    this.screenLayout?.let {
-      val snackbar = Snackbar.make(it, message, Snackbar.LENGTH_LONG)
-      if(error){
-        snackbar.setTextColor(Color.RED)
-      }
-      snackbar.show() }
-  }
-  private fun previewWallpaperInFragment() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-      this.showSnackBarMessage("Your device doesn't support changing wallpaper", true)
-      return
-    }
-
-    val croppedBitmap: Bitmap? = cropImageView?.getCroppedImage();
-    if (croppedBitmap == null) {
-      this.showSnackBarMessage("Something wrong happened, try later please!", true)
-      return
-    }
-    val fragment = ImagePreviewFragment.newInstance(croppedBitmap, this.whichScreenToSet)
-    val fragmentTransaction = supportFragmentManager.beginTransaction()
-    fragmentTransaction.setCustomAnimations(android.R.animator.fade_in, android.R.animator.fade_out)
-    fragmentTransaction.replace(R.id.previewFragment, fragment)
-    fragmentTransaction.commit()
-  }
-
-  override fun onStop() {
-    if (this.imageLoadingJob != null && this.imageLoadingJob!!.isActive) {
-      this.imageLoadingJob?.cancel()
-    }
-    super.onStop()
-  }
-
-  @Deprecated("Deprecated in Java")
-  override fun onBackPressed() {
-    val currentFragment = supportFragmentManager.findFragmentById(R.id.previewFragment)
-    if (currentFragment != null) {
-      supportFragmentManager.beginTransaction().remove(currentFragment).commit()
-    } else {
-      super.onBackPressed()
-    }
-  }
-
-  override fun onWindowFocusChanged(hasFocus: Boolean) {
-    super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) {
-      ScreenUtils.getStatusBarHeight(this);
-      ScreenUtils.fullScreenDimention(this)
-    }
-  }
-
-  fun startLoopedAlphaAnimation(view: View) {
-
-    val anim1 = ObjectAnimator.ofFloat(view, View.ALPHA, .2f, .9f, .4f, .8f, .1f)
-    anim1.duration = 3000
-    val animatorSet = AnimatorSet()
-    animatorSet.play(anim1)
-
-    this.loopedAnimator = AnimatorSet()
-    this.loopedAnimator.play(AnimatorSet().apply {
-      play(animatorSet)
-    }).before(animatorSet)
-
-    this.loopedAnimator.doOnEnd {
-      if (this.isLopperAnimationCancelled) {
-        this.loopedAnimator.cancel();
-        view.alpha = 1f
-      } else {
-        this.loopedAnimator.start()
-      }
-    }
-
-    this.loopedAnimator.start()
-  }
-
-  fun stopLoopedAlphaAnimation() {
-    if (this.loopedAnimator.isRunning) {
-      this.isLopperAnimationCancelled = true
-      this.loopedAnimator.cancel()
-    }
-
-  }
-
-
+/**
+ * Hands the cropped bitmap to the preview. It must not travel in fragment arguments: those are
+ * written to saved instance state, which has a size limit far below a screen-sized bitmap.
+ */
+internal class CroppedImageViewModel : ViewModel() {
+  var bitmap: Bitmap? = null
 }
 
+internal class ImageCropActivity : AppCompatActivity() {
+  private val croppedImage: CroppedImageViewModel by viewModels()
+  private lateinit var cropImageView: CropImageView
+  private lateinit var screen: WallpaperScreenType
+  private var loadingAnimator: ObjectAnimator? = null
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+
+    val imageUrl = intent.getStringExtra(EXTRA_IMAGE_URL)
+    val requestedScreen = WallpaperScreenType.fromName(intent.getStringExtra(EXTRA_SCREEN))
+    if (imageUrl == null || requestedScreen == null) {
+      finish()
+      return
+    }
+    screen = requestedScreen
+
+    setContentView(R.layout.activity_image_crop)
+    cropImageView = findViewById(R.id.cropImageView)
+    val previewButton = findViewById<Button>(R.id.previewCroppedButton)
+    val backButton = findViewById<ImageButton>(R.id.backButton)
+
+    cropImageView.addSystemBarPadding()
+    backButton.addSystemBarMargins()
+    previewButton.addSystemBarMargins()
+
+    val size = displaySize()
+    cropImageView.setFixedAspectRatio(true)
+    cropImageView.setAspectRatio(size.x, size.y)
+
+    backButton.setOnClickListener { finish() }
+    previewButton.setOnClickListener { showPreview() }
+
+    // Android 16 no longer calls onBackPressed() for apps targeting SDK 36.
+    onBackPressedDispatcher.addCallback(this) {
+      if (!closePreview()) finish()
+    }
+
+    loadImage(imageUrl, previewButton)
+  }
+
+  private fun loadImage(imageUrl: String, previewButton: Button) {
+    startLoadingAnimation()
+    lifecycleScope.launch {
+      try {
+        val bitmap = withContext(Dispatchers.IO) {
+          ImageLoader.load(applicationContext, imageUrl)
+        }
+        cropImageView.setImageBitmap(bitmap)
+        previewButton.isEnabled = true
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "Image failed to load", e)
+        showError("Image failed to load, try again!")
+      } catch (e: OutOfMemoryError) {
+        Log.w(TAG, "Image is too large", e)
+        showError("Image is too large!")
+      } finally {
+        stopLoadingAnimation()
+      }
+    }
+  }
+
+  private fun showPreview() {
+    val bitmap = cropImageView.getCroppedImage()
+    if (bitmap == null) {
+      showError("Something wrong happened, try later please!")
+      return
+    }
+    croppedImage.bitmap = bitmap
+    supportFragmentManager.beginTransaction()
+      .setCustomAnimations(android.R.animator.fade_in, android.R.animator.fade_out)
+      .replace(R.id.previewFragment, ImagePreviewFragment.newInstance(screen))
+      .commit()
+  }
+
+  private fun closePreview(): Boolean {
+    val preview = supportFragmentManager.findFragmentById(R.id.previewFragment) ?: return false
+    supportFragmentManager.beginTransaction().remove(preview).commit()
+    return true
+  }
+
+  private fun showError(message: String) {
+    Snackbar.make(findViewById(R.id.screen_layout), message, Snackbar.LENGTH_LONG)
+      .setTextColor(Color.RED)
+      .show()
+  }
+
+  private fun startLoadingAnimation() {
+    loadingAnimator =
+      ObjectAnimator.ofFloat(cropImageView, View.ALPHA, .2f, .9f, .4f, .8f, .2f).apply {
+        duration = 3000
+        repeatCount = ValueAnimator.INFINITE
+        start()
+      }
+  }
+
+  private fun stopLoadingAnimation() {
+    loadingAnimator?.cancel()
+    loadingAnimator = null
+    cropImageView.alpha = 1f
+  }
+
+  @Suppress("DEPRECATION") // The replacement needs API 30.
+  private fun displaySize(): Point = Point().also { windowManager.defaultDisplay.getRealSize(it) }
+
+  companion object {
+    private const val TAG = "AndroidWallpaper"
+    private const val EXTRA_IMAGE_URL = "imageUrl"
+    private const val EXTRA_SCREEN = "whichScreen"
+
+    fun createIntent(context: Context, imageUrl: String, whichScreen: String): Intent =
+      Intent(context, ImageCropActivity::class.java)
+        .putExtra(EXTRA_IMAGE_URL, imageUrl)
+        .putExtra(EXTRA_SCREEN, whichScreen)
+  }
+}

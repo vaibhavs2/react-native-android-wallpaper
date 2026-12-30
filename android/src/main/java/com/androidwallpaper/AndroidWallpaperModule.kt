@@ -1,85 +1,101 @@
 package com.androidwallpaper
 
-import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.module.annotations.ReactModule
-
-import Utilities.ScreenUtils
-import Utilities.WallpaperScreenType
 import android.app.WallpaperManager
 import android.content.Intent
-import android.os.Build
+import android.util.Log
 import android.widget.Toast
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.module.annotations.ReactModule
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 
 @ReactModule(name = AndroidWallpaperModule.NAME)
 class AndroidWallpaperModule(reactContext: ReactApplicationContext) :
   NativeAndroidWallpaperSpec(reactContext) {
 
-  companion object {
-    const val NAME = "AndroidWallpaper"
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private var wallpaperJob: Job? = null
+
+  override fun getName(): String = NAME
+
+  override fun multiply(a: Double, b: Double): Double = a * b
+
+  override fun isSetWallpaperAllowed(): Boolean {
+    val manager = WallpaperManager.getInstance(reactApplicationContext)
+    return manager.isWallpaperSupported && manager.isSetWallpaperAllowed
   }
 
-  private var isWallpaperSettingUp: Job? = null;
-  override fun getName(): String {
-    return NAME
-  }
-
-  // Example method
-  // See https://reactnative.dev/docs/native-modules-android
-  override fun multiply(a: Double, b: Double): Double {
-    return a * b
-  }
-
-  override fun isSetWallpaperAllowed( ):Boolean {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      val wallpaperManager = WallpaperManager.getInstance(reactApplicationContext)
-      return wallpaperManager.isSetWallpaperAllowed;
-    }  
-      return false;
-  }
-
-  override fun setWallpaper(imageUrl: String, whichScreen: String, promise: Promise?):Unit {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-      promise?.reject("Your device doesn't support changing wallpaper")
+  override fun setWallpaper(imageUrl: String, whichScreen: String, promise: Promise) {
+    val screen = WallpaperScreenType.fromName(whichScreen)
+    if (screen == null) {
+      promise.reject(E_INVALID_SCREEN, "whichScreen must be LOCK, HOME or BOTH")
       return
     }
-    if (this.isWallpaperSettingUp != null && this.isWallpaperSettingUp!!.isActive) {
-      this.isWallpaperSettingUp?.cancel();
+
+    // The latest request wins.
+    wallpaperJob?.cancel()
+    val job = scope.async {
+      val bitmap = ImageLoader.load(reactApplicationContext, imageUrl)
+      ensureActive()
+      WallpaperSetter.apply(reactApplicationContext, bitmap, screen)
     }
+    wallpaperJob = job
 
-    this.isWallpaperSettingUp = GlobalScope.launch(Dispatchers.IO) {
-      val bitMap = ImageUtils.loadImageToBitmap(imageUrl)
-      if (bitMap != null) {
-        ScreenUtils.setWallpaper(
-          WallpaperScreenType.valueOf(whichScreen),
-          bitMap,
-          reactApplicationContext
-        )
-      }
-      withContext(Dispatchers.Main) {
-        if (bitMap == null) {
-          Toast.makeText(reactApplicationContext, "Applying wallpaper failed!", Toast.LENGTH_SHORT)
-            .show();
-          promise?.reject("Applying wallpaper failed!")
-        } else {
-          Toast.makeText(reactApplicationContext, "Wallpaper Applied!", Toast.LENGTH_SHORT).show();
-          promise?.resolve("Wallpaper Applied!")
+    // Runs exactly once however the job ends, even if it is cancelled before it starts, so the
+    // promise always settles.
+    job.invokeOnCompletion { cause ->
+      when (cause) {
+        null -> {
+          showToast("Wallpaper Applied!")
+          promise.resolve("Wallpaper Applied!")
         }
-
+        is CancellationException ->
+          promise.reject(E_CANCELLED, "Replaced by a newer setWallpaper call", cause)
+        else -> {
+          showToast("Applying wallpaper failed!")
+          promise.reject(E_SET_WALLPAPER, "Applying wallpaper failed! ${cause.message}", cause)
+        }
       }
     }
   }
 
+  override fun getCropSetWallpaper(imageUrl: String, whichScreen: String) {
+    if (WallpaperScreenType.fromName(whichScreen) == null) {
+      Log.w(NAME, "whichScreen must be LOCK, HOME or BOTH")
+      return
+    }
+    val activity = reactApplicationContext.currentActivity
+    val context = activity ?: reactApplicationContext
+    val intent = ImageCropActivity.createIntent(context, imageUrl, whichScreen)
+    if (activity == null) {
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+  }
 
-  override fun getCropSetWallpaper(imageUrl: String, whichScreen: String):Unit {
-    val intent = Intent(reactApplicationContext.currentActivity, ImageCropActivity::class.java)
-    intent.putExtra("imageUrl", imageUrl)
-    intent.putExtra("whichScreen", whichScreen)
-    reactApplicationContext.currentActivity?.startActivity(intent)
+  override fun invalidate() {
+    scope.cancel()
+    super.invalidate()
+  }
+
+  private fun showToast(message: String) {
+    UiThreadUtil.runOnUiThread {
+      Toast.makeText(reactApplicationContext, message, Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  companion object {
+    const val NAME = "AndroidWallpaper"
+    private const val E_INVALID_SCREEN = "E_INVALID_SCREEN"
+    private const val E_CANCELLED = "E_CANCELLED"
+    private const val E_SET_WALLPAPER = "E_SET_WALLPAPER"
   }
 }

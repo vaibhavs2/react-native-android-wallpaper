@@ -1,23 +1,10 @@
-buildscript {
-  ext.getExtOrDefault = {name ->
-    return rootProject.ext.has(name) ? rootProject.ext.get(name) : project.properties['AndroidWallpaper_' + name]
-  }
-
-  repositories {
-    google()
-    mavenCentral()
-  }
-
-  dependencies {
-    classpath "com.android.tools.build:gradle:8.7.2"
-    // noinspection DifferentKotlinGradleVersion
-    classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${getExtOrDefault('kotlinVersion')}"
-  }
-}
-
-
+// The Android Gradle Plugin, Kotlin and React Native versions all come from the host app.
 apply plugin: "com.android.library"
-apply plugin: "kotlin-android"
+
+// Android Gradle Plugin 9 has Kotlin support built in and rejects the separate plugin.
+if (extensions.findByName("kotlin") == null) {
+  apply plugin: "org.jetbrains.kotlin.android"
+}
 
 apply plugin: "com.facebook.react"
 
@@ -26,56 +13,34 @@ def getExtOrIntegerDefault(name) {
 }
 
 android {
-  namespace "com.androidwallpaper"
-
-  compileSdkVersion getExtOrIntegerDefault("compileSdkVersion")
+  namespace = "com.androidwallpaper"
+  compileSdk = getExtOrIntegerDefault("compileSdkVersion")
 
   defaultConfig {
-    minSdkVersion getExtOrIntegerDefault("minSdkVersion")
-    targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
-  }
-
-  buildFeatures {
-    buildConfig true
-  }
-
-  buildTypes {
-    release {
-      minifyEnabled false
-    }
-  }
-
-  lintOptions {
-    disable "GradleCompatible"
+    minSdk = getExtOrIntegerDefault("minSdkVersion")
+    consumerProguardFiles "consumer-rules.pro"
   }
 
   compileOptions {
-    sourceCompatibility JavaVersion.VERSION_1_8
-    targetCompatibility JavaVersion.VERSION_1_8
-  }
-
-  sourceSets {
-    main {
-      java.srcDirs += [
-        "generated/java",
-        "generated/jni"
-      ]
-    }
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
   }
 }
 
-repositories {
-  mavenCentral()
-  google()
-}
-
-def kotlin_version = getExtOrDefault("kotlinVersion")
-
+// These are minimums: Gradle uses the newer version when the app or React Native needs one.
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
   implementation "com.vanniktech:android-image-cropper:4.5.0"
-  implementation 'androidx.appcompat:appcompat:1.6.1'
-  implementation 'com.google.android.material:material:1.9.0'
-  implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+  implementation "androidx.activity:activity-ktx:1.9.3"
+  implementation "androidx.appcompat:appcompat:1.6.1"
+  implementation "androidx.constraintlayout:constraintlayout:2.1.4"
+  implementation "androidx.exifinterface:exifinterface:1.3.7"
+  implementation "androidx.fragment:fragment-ktx:1.6.2"
+  implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"
+  implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7"
+  implementation "com.google.android.material:material:1.9.0"
+
+  // Optional: used only if the app already has it, for example through react-native-fast-image.
+  compileOnly "com.github.bumptech.glide:glide:4.12.0"
 }

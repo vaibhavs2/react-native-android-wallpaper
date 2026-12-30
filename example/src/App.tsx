@@ -1,27 +1,58 @@
-import { Text, View, StyleSheet, Button } from 'react-native';
-import { multiply, setWallpaper } from 'react-native-android-wallpaper';
+import { useState } from 'react';
+import { Button, StyleSheet, Text, View } from 'react-native';
+import FastImage from 'react-native-fast-image';
+import {
+  getCropSetWallpaper,
+  isSetWallpaperAllowed,
+  setWallpaper,
+} from 'react-native-android-wallpaper';
 
-const result = multiply(3, 7);
-const IMAGE =
-  'https://firebasestorage.googleapis.com/v0/b/wallpaper-975d0.appspot.com/o/images%2F1707767945658.webp?alt=media';
+// FastImage downloads this one, so the library should reuse the cached file.
+const IMAGE = 'https://picsum.photos/id/10/1440/3120.jpg';
+// Never displayed, so the library has to download it.
+const UNCACHED_IMAGE = 'https://picsum.photos/id/11/1440/3120.jpg';
+
 export default function App() {
+  const [status, setStatus] = useState('Idle');
+
+  const apply = async (url: string) => {
+    setStatus('Applying…');
+    try {
+      setStatus(await setWallpaper(url, 'BOTH'));
+    } catch (error) {
+      const { code, message } = error as Error & { code?: string };
+      setStatus(`${code}: ${message}`);
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <Text>Result: {result}</Text>
+      <Text>Allowed: {String(isSetWallpaperAllowed())}</Text>
+      <Text>{status}</Text>
+      <FastImage source={{ uri: IMAGE }} style={styles.image} />
+      <Button title="Set wallpaper" onPress={() => apply(IMAGE)} />
       <Button
-        onPress={() => {
-          console.log('billu', multiply(1, 2), setWallpaper(IMAGE, 'BOTH'));
-        }}
-        title="billu"
+        title="Set uncached wallpaper"
+        onPress={() => apply(UNCACHED_IMAGE)}
       />
+      <Button
+        title="Crop and set"
+        onPress={() => getCropSetWallpaper(IMAGE, 'BOTH')}
+      />
+      <Button title="Try a bad URL" onPress={() => apply('not-a-url')} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  image: {
+    width: 120,
+    height: 260,
+  },
   container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 12,
   },
 });
