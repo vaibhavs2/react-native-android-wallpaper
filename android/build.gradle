@@ -39,6 +39,7 @@ dependencies {
   implementation "androidx.fragment:fragment-ktx:1.6.2"
   implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"
   implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7"
+  implementation "androidx.work:work-runtime:2.9.1"
   implementation "com.google.android.material:material:1.9.0"
 
   // Optional: used only if the app already has it, for example through react-native-fast-image.

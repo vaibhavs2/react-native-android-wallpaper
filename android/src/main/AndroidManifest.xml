@@ -9,5 +9,9 @@
       android:exported="false"
       android:launchMode="singleTop"
       android:windowSoftInputMode="adjustResize" />
+
+    <receiver
+      android:name=".ScheduleReceiver"
+      android:exported="false" />
   </application>
 </manifest>

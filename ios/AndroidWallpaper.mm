@@ -27,6 +27,24 @@ RCT_EXPORT_MODULE()
     RCTLogWarn(@"getCropSetWallpaper is only supported on Android");
 }
 
+- (void)scheduleWallpapers:(NSArray *)urls
+                 frequency:(NSString *)frequency
+               whichScreen:(NSString *)whichScreen
+                   resolve:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject {
+    reject(@"E_UNSUPPORTED", @"Scheduling wallpapers is not supported on iOS", nil);
+}
+
+- (void)cancelScheduledWallpapers:(RCTPromiseResolveBlock)resolve
+                           reject:(RCTPromiseRejectBlock)reject {
+    reject(@"E_UNSUPPORTED", @"Scheduling wallpapers is not supported on iOS", nil);
+}
+
+- (void)getScheduleStatus:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject {
+    resolve(nil);
+}
+
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {

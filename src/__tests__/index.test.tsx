@@ -1,8 +1,11 @@
 import { beforeEach, expect, it, jest } from '@jest/globals';
 import NativeWallpaper from '../NativeAndroidWallpaper';
 import {
+  cancelScheduledWallpapers,
   getCropSetWallpaper,
+  getScheduleStatus,
   isSetWallpaperAllowed,
+  scheduleWallpapers,
   setWallpaper,
 } from '../index';
 
@@ -12,10 +15,23 @@ jest.mock('../NativeAndroidWallpaper', () => ({
     isSetWallpaperAllowed: jest.fn(() => true),
     setWallpaper: jest.fn(() => Promise.resolve('Wallpaper Applied!')),
     getCropSetWallpaper: jest.fn(),
+    scheduleWallpapers: jest.fn(() => Promise.resolve(mockStatus)),
+    cancelScheduledWallpapers: jest.fn(() => Promise.resolve()),
+    getScheduleStatus: jest.fn(() => Promise.resolve(null)),
   },
 }));
 
 const URL = 'https://example.com/image.jpg';
+
+// Prefixed with "mock" so that the hoisted jest.mock factory may use it.
+const mockStatus = {
+  active: true,
+  current: 0,
+  remaining: 2,
+  total: 2,
+  nextChangeAt: 1,
+  endsAt: 3,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -40,4 +56,34 @@ it('passes on native rejections', async () => {
 it('crops for both screens by default', () => {
   getCropSetWallpaper(URL);
   expect(NativeWallpaper.getCropSetWallpaper).toHaveBeenCalledWith(URL, 'BOTH');
+});
+
+it('schedules for both screens by default and returns the status', async () => {
+  const urls = [URL, URL];
+  await expect(scheduleWallpapers(urls, { frequency: 'DAILY' })).resolves.toBe(
+    mockStatus
+  );
+  expect(NativeWallpaper.scheduleWallpapers).toHaveBeenCalledWith(
+    urls,
+    'DAILY',
+    'BOTH'
+  );
+});
+
+it('schedules for the requested screen', async () => {
+  await scheduleWallpapers([URL], { frequency: 'WEEKLY', whichScreen: 'LOCK' });
+  expect(NativeWallpaper.scheduleWallpapers).toHaveBeenCalledWith(
+    [URL],
+    'WEEKLY',
+    'LOCK'
+  );
+});
+
+it('cancels the schedule', async () => {
+  await cancelScheduledWallpapers();
+  expect(NativeWallpaper.cancelScheduledWallpapers).toHaveBeenCalledTimes(1);
+});
+
+it('returns null when nothing is scheduled', async () => {
+  await expect(getScheduleStatus()).resolves.toBeNull();
 });
